@@ -1,0 +1,54 @@
+# Energy calibration of the datasets of a Micromegas plane of TREX-DM (TRestDataSetProcessManager), as IAXO:
+# each run with its calibration (DataChain.sh, file of pairs). The observable is gainMap_Energy of
+# GainMap.yaml (keV of the reference gain map, which corrects the inhomogeneities of the plane), and the
+# 109Cd peaks are fitted again in the calibration of the run (its gain): calib_Energy. The same
+# configuration calibrates the calibration and the background datasets:
+#   restManager --c Calibration.yaml --i Dataset_Calibration1000_Plane0_GainMap.root \
+#     --set calibration=Dataset_Calibration1000_Plane0_GainMap.root
+#   restManager --c Calibration.yaml --i Dataset_Background1002_Plane0_GainMap.root \
+#     --set calibration=Dataset_Calibration1000_Plane0_GainMap.root
+# (outputs Dataset_<sample>_Plane<plane>_Calibrated.root and EnergySpectrum_<sample>_Plane<plane>.pdf).
+# Peaks: the copper fluorescence (8.0 keV, the maximum of the 109Cd spectra) and the Ag K lines (22.5 keV,
+# one peak as GainMap.yaml); relative to their positions, so they follow the gain of the run.
+
+parameters:
+  calibration: ""                      # the calibration dataset of the run (a GainMap.yaml output)
+  observable: "gainMap_Energy"
+  maxRange: 40                         # of the observable (keV of the gain map)
+  save: "EnergySpectrum.pdf"
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  dataSetProcessing:
+    class: "TRestDataSetProcessManager"
+    inputFileName: ""                  # --i
+    inputFormat: "Dataset_[sample]_[plane]_GainMap.root"
+    outputFileName: "Dataset_[sample]_[plane]_Calibrated.root"
+
+    # Calibration of the whole plane (its inhomogeneities corrected by the gain map): calib_Energy
+    calib:
+      class: "TRestDataSetCalibration"
+      referenceFileName: "${PARAM:calibration}"
+      observable: "${PARAM:observable}"
+      nBins: 200
+      range: [0, "${PARAM:maxRange}"]
+      peaks:
+        - {energy: "8.0 keV", window: [0.3, 0.3]}   # the maximum of the spectrum
+        - {energy: "22.5 keV", window: [0.15, 0.15]}
+
+  # Energy spectrum of the output dataset (no inputFileName)
+  energyPlots:
+    class: "TRestAnalysisPlot"
+    previewPlot: false
+    canvasSize: [800, 600]
+    canvasDivisions: [1, 1]
+    save: "${PARAM:save}"
+    plots:
+      - name: "Spectrum"
+        xLabel: "Energy (keV)"
+        yLabel: "Counts"
+        histos:
+          - name: "All"
+            variables: [{name: "calib_Energy", range: [0, 40], nBins: 200}]

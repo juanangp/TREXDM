@@ -1,0 +1,38 @@
+# Readouts of TREX-DM, in TREXDM.root (one entry each in the readout manager; committed, read by the
+# pipelines as TREXDM/readouts/TREXDM.root from the parent of this repository). Generated again after a
+# change of this file or of a decoding, from any directory:
+#   TREXDM/readouts/generate.sh 2>&1 | tee readouts.log
+
+# Micromegas readouts (legacy trexdm-readouts readoutsMM4S_2MM_v5.root, TREXDM_MM4S_Sep2022_v5; moved from
+# rest-common-data readouts/TREXDM): two planes, 256 strips per axis, pitch 0.96 mm, with the cathode at
+# z = 0. The planes are at the Micromegas of geometry/trexdm.gdml, z = +-177.482 mm (the legacy readout had
+# them at +-160.4 mm): plane1 (DAQ channels 578-1149) on the left (+z), behind the GEM (drift 170.9 mm,
+# transfer 6.5 mm), and plane0 (DAQ channels 2-573) on the right (-z), without GEM. The decodings were
+# taken from the legacy readout (DAQ channel of each channel): legacy channel c < 256 (strip at x) is the X
+# strip c (physical ID 256 + c), legacy channel 256 + k (strip at y) the Y strip k (physical ID k); see the
+# .dec files for the corrected Y strip 1.
+plane0:
+  class: "TRestMicromegasReadout"
+  name: "TREXDM_Plane0_Readout"
+  decodingFile: "TREXDM_Plane0.dec"
+  readoutParameters:
+    nChannels: 256
+    pitch: 0.96
+    thickness: 1 um
+    gasThickness: 177.482 mm
+    normal: [0, 0, 1]  # readout plane at z = -177.482 mm, cathode at z = 0
+    positionRelative: [0.0, 0.0, -177.482]
+    globalRotation: 0 deg
+
+plane1:
+  class: "TRestMicromegasReadout"
+  name: "TREXDM_Plane1_Readout"
+  decodingFile: "TREXDM_Plane1.dec"
+  readoutParameters:
+    nChannels: 256
+    pitch: 0.96
+    thickness: 1 um
+    gasThickness: 177.482 mm
+    normal: [0, 0, -1]  # readout plane at z = 177.482 mm (behind the GEM), cathode at z = 0
+    positionRelative: [0.0, 0.0, 177.482]
+    globalRotation: 0 deg

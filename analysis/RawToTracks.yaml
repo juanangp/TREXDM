@@ -1,0 +1,175 @@
+# Reconstruction and analysis of the events of one Micromegas plane of TREX-DM (rest-for-physics-toolkit
+# examples/TREXDMToTracks.yaml): raw signals of the strips of the plane, saturation recovery, signal
+# analysis, detector signals, hits (gauss fit of each pulse), drift distance, tracks and their analysis. The
+# same for the data and for the simulations (../simulations/Geant4ToRaw.yaml), a file per plane, from the
+# parent of this repository:
+#   restManager --c TREXDM/analysis/RawToTracks.yaml --i Run01000_Calibration109Cd_TREXDM_DAQ_001.root \
+#     --set plane=0 --set pressure=1.1bar --set driftField=100V/cm
+#   restManager --c TREXDM/analysis/RawToTracks.yaml --set plane=1 --set input=feminos \
+#     --i R01001_Calibration37Ar_Vm_<V>_Vd_<V/cm/bar>_Pr_<bar>_Gain_<g>_Shape_<s>_Clock_<c>.root
+#   restManager --c TREXDM/analysis/RawToTracks.yaml \
+#     --i R00001_RAW_Cd109_right_calibration_TREXDM_Plane0.root --set plane=0 --set input=simulation
+# plane: 0, the right Micromegas (z = -177.482 mm, without GEM; DAQ channels 2-573), or 1, the left one
+#   (z = 177.482 mm, behind the GEM; DAQ channels 578-1149; ../readouts/TREXDM.yaml); the
+#   readout of the plane is the only one stored in the output (a dataset of a plane has a single readout).
+# input: the format of the input files:
+#   femdaq:     the FEMDAQ (restDAQ), Run<run>_<tag>_TREXDM_<type>_<subrun>.root
+#   feminos:    feminos-daq, R<run>_<tag>_Vm_<mesh V>_Vd_<V/cm/bar>_Pr_<bar>_Gain_<g>_Shape_<s>_Clock_<c>.root
+#               (e.g. the 37Ar runs; run number, tag, start time, driftField, meshVoltage and pressure
+#               from its run tree, the settings of the name in runInfo: Vm, Vd, Pr, gain, shaping, clock)
+#   simulation: raw signals of ../simulations/Geant4ToRaw.yaml of the same plane (the observables of the
+#               Geant4 truth are copied to the analysis tree)
+# The gas (medium, pressure, driftField; the conditions of the run with --set, e.g. by RUN_OPTIONS of
+# DataChain.sh; defaults: the gas of the geometry, Ne + 2% iC4H10 at 1.1 bar, and an example of drift
+# field): the drift velocity of timeProjection, as in ../simulations/Geant4ToRaw.yaml, unless
+# driftVelocity is given (an effective velocity, e.g. tuned with the data; the simulations then with the
+# same one). The ranges and thresholds of the signal analysis and the parameters of the tracks are those of
+# examples/TREXDMToTracks.yaml (of IAXO-D1): to adjust to the runs.
+# Output: R<run>_<subrun>_ANA_<tag>_TREXDM_Plane<plane>_<type>.root (FEMDAQ) or
+# R<run>_ANA_<tag>_TREXDM_Plane<plane>.root (feminos-daq and simulation).
+
+parameters:
+  plane: 0
+  readoutFile: "TREXDM/readouts/TREXDM.root"  # relative to the launch directory (the parent of TREXDM)
+  input: "femdaq"
+  sampling: 40 ns
+  medium: "Ne98_iC4H10_2"
+  pressure: 1.1 bar
+  driftField: 100 V/cm                 # an example: the one of the run
+  driftVelocity: 0                     # 0: the one of the medium at driftField
+  attachEnergy: 500                    # isolated hits below it attached to a track within attachDistance
+                                       # (time walk of the small pulses); 0: not attached
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  run:
+    select: "${PARAM:input}"
+    class: "TRestRun"
+    name: "restRun"
+    runUser: "${ENV:USER}"
+    experimentName: "TREXDM"
+    inputFileName: ""
+    entriesSaved: 0
+    runInfo:
+      plane: ${PARAM:plane}            # for the names of the datasets of the file ([runInfo.plane])
+    cases:
+      femdaq:                          # e.g. Run01000_Calibration109Cd_TREXDM_DAQ_001.root
+        inputFormat: "Run[runNumber]_[runTag]_TREXDM_[runType]_[subRunNumber].root"
+        outputFileName: "R[runNumber]_[subRunNumber]_ANA_[runTag]_[experimentName]_Plane${PARAM:plane}_\
+          [runType].root"
+      feminos:                         # e.g. R01001_Calibration37Ar_Vm_..._Clock_....root
+        inputFormat: "R[runNumber]_[runTag]_Vm_[runInfo.Vm]_Vd_[runInfo.Vd]_Pr_[runInfo.Pr]_\
+          Gain_[runInfo.gain]_Shape_[runInfo.shaping]_Clock_[runInfo.clock].root"
+        outputFileName: "R[runNumber]_ANA_[runTag]_[experimentName]_Plane${PARAM:plane}.root"
+      simulation:
+        inheritInputRun: true
+        inputFormat: "R[runNumber]_RAW_[runTag]_TREXDM_Plane${PARAM:plane}.root"
+        outputFileName: "R[runNumber]_ANA_[runTag]_[experimentName]_Plane${PARAM:plane}.root"
+
+  readoutManager:
+    class: "TRestDetectorReadoutManager"
+    readout: "TREXDM_Plane${PARAM:plane}_Readout"  # the only one stored in the output
+    readouts:
+      - inputFileName: "${PARAM:readoutFile}"
+        instanceName: "TREXDM_Plane0_Readout"
+        decodingName: "nominal_decoding"
+      - inputFileName: "${PARAM:readoutFile}"
+        instanceName: "TREXDM_Plane1_Readout"
+        decodingName: "nominal_decoding"
+
+  medium:
+    class: "TRestDetectorMedium"
+    name: "${PARAM:medium}"
+    mediumFile: "https://github.com/rest-for-physics-toolkit/rest-common-transport/releases/download/v1.0/NeIso.root"
+    pressure: "${PARAM:pressure}"
+    temperature: 293.15
+    charge:
+      wValue: 36.6 eV                  # neon (not used by the analysis)
+      fanoFactor: 0.2
+      driftField: "${PARAM:driftField}"
+
+  pipeline:
+    class: "TRestEventProcessManager"
+    name: "pipeline"
+    verbose: "silent"
+    eventsToProcess: 0
+    outputEventStorage: true
+
+    # The raw signals of the data (a simulation is read as it is: the selection of the channels of its plane
+    # is the first process)
+    daqToSignal:
+      select: "${PARAM:input}"
+      cases:
+        femdaq:
+          class: "TRestRawFemDAQToSignalProcess"
+          useFeminosDaqRunInfo: true
+          setRunStartEndFromEvents: true
+        feminos:
+          class: "TRestRawFeminosRootToSignalProcess"
+          useFeminosDaqRunInfo: true
+        simulation:
+          class: "TRestRawSignalChannelSelectionProcess"
+          keepChannelRange:
+            select: "${PARAM:plane}"
+            cases:
+              0: [[2, 573]]
+              1: [[578, 1149]]
+    # The DAQ channels of the plane
+    planeChannels:
+      class: "TRestRawSignalChannelSelectionProcess"
+      keepChannelRange:
+        select: "${PARAM:plane}"
+        cases:
+          0: [[2, 573]]
+          1: [[578, 1149]]
+    recSat:
+      class: "TRestRawSignalRecoverSaturationProcess"
+      minSaturationValue: 3500
+      baselineRange: [20, 140]
+      pointsOverThreshold: 7
+      observables:
+        - "all"
+    rawAna:
+      class: "TRestRawSignalAnalysisProcess"
+      baselineRange: [20, 140]
+      integralRange: [150, 450]
+      pointsThreshold: 3
+      signalThreshold: 7
+      pointsOverThreshold: 7
+      observables:
+        - "all"
+    rawToSignal:
+      class: "TRestRawToDetectorSignalProcess"
+      sampling: "${PARAM:sampling}"
+      triggerStarts: 0
+      gain: 1
+      zeroSuppression: true
+      baselineRange: [20, 140]
+      integralRange: [150, 450]
+      pointsThreshold: 3
+      signalThreshold: 7
+      pointsOverThreshold: 7
+      observables:
+        - "all"
+    signalToHits:
+      class: "TRestDetectorSignalToHitsProcess"
+      method: "gaussFit"
+    timeProjection:                    # drift velocity of the medium at its drift field, or driftVelocity
+      class: "TRestDetectorHitsTimeProjectionProcess"
+      driftVelocity: "${PARAM:driftVelocity}"
+    hitsToTrack:
+      class: "TRestDetectorHitsToTrackProcess"
+      clusterDistance: "3mm"
+      attachEnergy: "${PARAM:attachEnergy}"
+      attachDistance: [3mm, 3mm, 4mm]
+    trackAnalysis:
+      class: "TRestTrackAnalysisProcess"
+      cutsEnabled: true
+      projections: ["XZ", "YZ"]
+      nTracksCut: [1, 10]
+      gaussFit: true
+      gaussResolution: [0, 0, 0.1 mm]  # X, Y: the strips; Z (drift): continuous, 0.1 mm per hit
+      observables:
+        - "all"

@@ -1,0 +1,162 @@
+# Response of the Micromegas of TREX-DM (as the IAXO-D1 Geant4ToRaw.yaml): from the Geant4 events of a
+# simulation (Calibration.yaml...) to raw signals of one Micromegas plane, as the data: quenching of the
+# nuclear recoils, ionization electrons drifted and diffused to the readout, energy resolution, signals of
+# the strips, shaping of the electronics, sampling and noise. One plane per execution (as the data, a file
+# per plane, examples/TREXDMToTracks.yaml of rest-framework), from the parent of this repository:
+#   restManager --c TREXDM/simulations/Geant4ToRaw.yaml --i Run00001_Cd109_right_calibration_TREXDM.root \
+#     --set plane=0
+# (output R00001_RAW_Cd109_right_calibration_TREXDM_Plane0.root), and --set plane=1 for the other one.
+# plane: 0, the right Micromegas (z = -177.482 mm, without GEM; the active gas driftGasRight), or 1, the left
+#   one (z = 177.482 mm, behind the GEM; driftGasLeft): ../readouts/TREXDM.yaml. The GEM stage is not
+#   modelled: the electrons of the drift volume reach the Micromegas through the transfer gap (6.5 mm, its
+#   diffusion that of the drift field) and the gain is that of the GEM and the Micromegas together; the
+#   ionization in the transfer gap (transferGasLeft, without the gain of the GEM) is left out.
+# The observables of the Geant4 truth (g4Ana, quenching) are kept in the analysis tree.
+# The readouts are ../readouts/TREXDM.root (planes at the Micromegas of geometry/trexdm.gdml) and the gas a
+# medium of NeIso.root of rest-common-transport (the tables at 1 bar, scaled with E/p to the pressure).
+# Parameters: the conditions of the data to compare with, given with --set (defaults: the gas of the
+# geometry, Ne + 2% iC4H10 at 1.1 bar as the simulations with the default gas Neon2%Isobutane1.1bar; drift
+# field and gain round examples). The electronics (shaping, noise, trigger delay) are those of IAXO-D1 (AGET
+# and Feminos, as TREX-DM); gain and resolution to be tuned to the calibrations (the 22 keV of 109Cd and the
+# 8 keV of copper).
+
+parameters:
+  plane: 0
+  readoutFile: "TREXDM/readouts/TREXDM.root"  # relative to the launch directory (the parent of TREXDM)
+  medium: "Ne98_iC4H10_2"              # Ne99_iC4H10_1 for Ne + 1% iC4H10
+  pressure: 1.1 bar
+  driftField: 100 V/cm                 # an example: the one of the data
+  transSpread: 0 mm                    # spreads of each electron (hitsDrift; sigma^2 = spread^2 +
+  longSpread: 0 mm                     # D^2 * distance), the diffusion that of the transport table
+  sampling: 40 ns
+  shapingType: "shaper"                # response of the electronics (signalShaping), IAXO-D1 (AGET)
+  shapingTime: 1150 ns
+  triggerDelay: 6.4 us                 # first electrons at the sample 160 (of 40 ns): the pulses in the
+                                       # integral range of the data analysis (samples 150-450)
+  gain: 100                            # ADC per keV, an example: the peaks of trackAnalysis_MaxTrackEnergy
+                                       # of the data (gain of the GEM and the Micromegas in plane 1)
+  resolution: 15                       # % FWHM at 22.1 keV of the amplification (hitsSmearing): placeholder
+  noise: 5.84                          # ADC, rms of the noise shaped by the electronics (shaperSin of
+  noiseShapingTime: 18                 # noiseShapingTime samples) and of a white noise: IAXO-D1, to tune
+  whiteNoise: 2.01                     # to the baselines of the data
+  maxHits: 0                           # electrons drifted per event (hitsDrift), 0: every electron; n > 0:
+                                       # macro-electrons with the charge of several above n (faster)
+  storeAll: true                       # every event of the chain, for the event display; false: only the raw
+                                       # signals (smaller files)
+  seed: 0                              # 0: random numbers different in each execution; another value: the
+                                       # same output in every execution and with any number of threads
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  run:
+    class: "TRestRun"
+    inheritInputRun: true
+    runUser: "${ENV:USER}"
+    experimentName: "TREXDM"
+    inputFormat: "Run[runNumber]_[runTag]_TREXDM.root"  # the known parts literally (runTag with "_")
+    inputFileName: ""
+    runInfo:
+      plane: ${PARAM:plane}            # for the names of the datasets of the file ([runInfo.plane])
+    outputFileName: "R[runNumber]_RAW_[runTag]_[experimentName]_Plane${PARAM:plane}.root"
+    entriesSaved: 0
+
+  readoutManager:
+    class: "TRestDetectorReadoutManager"
+    readout: "TREXDM_Plane${PARAM:plane}_Readout"  # the only one stored in the output
+    readouts:
+      - inputFileName: "${PARAM:readoutFile}"
+        instanceName: "TREXDM_Plane0_Readout"
+        decodingName: "nominal_decoding"
+      - inputFileName: "${PARAM:readoutFile}"
+        instanceName: "TREXDM_Plane1_Readout"
+        decodingName: "nominal_decoding"
+
+  medium:
+    class: "TRestDetectorMedium"
+    name: "${PARAM:medium}"
+    mediumFile: "https://github.com/rest-for-physics-toolkit/rest-common-transport/releases/download/v1.0/NeIso.root"
+    pressure: "${PARAM:pressure}"
+    temperature: 293.15
+    charge:
+      wValue: 36.6 eV                  # neon
+      fanoFactor: 0.2
+      driftField: "${PARAM:driftField}"
+
+  pipeline:
+    class: "TRestEventProcessManager"
+    name: "pipeline"
+    eventsToProcess: 0
+    outputEventStorage: "${PARAM:storeAll}"
+    inputEventStorage: false
+    quenching:                         # the energy of the nuclear recoils (e.g. of neutrons) in the gas
+      class: "TRestGeant4QuenchingProcess"
+      volume:
+        select: "${PARAM:plane}"
+        cases:
+          0:
+            - name: "driftGasRight"
+              model: lindhard
+          1:
+            - name: "driftGasLeft"
+              model: lindhard
+      observables: ["all"]
+    g4Ana:                             # the Geant4 truth, g4Ana_<selection>_<observable>
+      class: "TRestGeant4AnalysisProcess"
+      observables: ["all"]
+      selections:
+        - name: "gas"
+          volumes:
+            select: "${PARAM:plane}"
+            cases:
+              0: ["driftGasRight"]
+              1: ["driftGasLeft"]
+    geant4ToHits:
+      class: "TRestGeant4ToDetectorHitsProcess"
+      volumes:
+        select: "${PARAM:plane}"
+        cases:
+          0: ["driftGasRight"]
+          1: ["driftGasLeft"]
+    hitsDrift:                         # electrons on the readout plane at their arrival time
+      class: "TRestDetectorHitsDriftProcess"
+      fluctuations: "fano"
+      maxHits: "${PARAM:maxHits}"
+      transSpread: "${PARAM:transSpread}"
+      longSpread: "${PARAM:longSpread}"
+      seed: "${PARAM:seed}"
+    hitsSmearing:                      # energy resolution of the amplification
+      class: "TRestDetectorHitsSmearingProcess"
+      energyReference: 22.1 keV
+      resolutionReference: "${PARAM:resolution}"
+      subtractFano: true               # hitsDrift already applies the Fano fluctuations
+      seed: "${PARAM:seed}"
+    hitsToSignal:                      # hits without channel (out of the strips) removed
+      class: "TRestDetectorHitsToSignalProcess"
+      observables: ["NHitsRejected"]
+    signalShaping:
+      class: "TRestDetectorSignalShapingProcess"
+      shapingType: "${PARAM:shapingType}"
+      shapingTime: "${PARAM:shapingTime}"
+    signalToRaw:
+      class: "TRestDetectorSignalToRawSignalProcess"
+      sampling: "${PARAM:sampling}"
+      nPoints: 512
+      mode: "sample"
+      triggerMode: "firstDeposit"
+      triggerDelay: "${PARAM:triggerDelay}"
+      gain: "${PARAM:gain}"
+      offset: 250
+      maxValue: 4095                   # 12 bits
+      observables: ["TriggerTime", "NSaturatedSignals"]
+    addNoise:
+      class: "TRestRawSignalAddNoiseProcess"
+      seed: "${PARAM:seed}"
+      noise:
+        - method: "shaped"
+          amplitude: "${PARAM:noise}"
+          shapingType: "shaperSin"
+          shapingTime: "${PARAM:noiseShapingTime}"
+        - method: "white"
+          amplitude: "${PARAM:whiteNoise}"

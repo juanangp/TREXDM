@@ -1,0 +1,74 @@
+# Calibration source of TREX-DM: decays of the isotope `isotope`, at rest, in the slot of the copper shutter
+# of a calibration port (geometry/trexdm.gdml: inside the gas at the vessel wall, x = 172.5 to 187.5 mm),
+# with its daughters (fullChain: the 88 keV of 109Cd comes from the decay of the isomer 109mAg):
+#   restG4 Calibration.yaml                                        (109Cd, left port)
+#   restG4 Calibration.yaml --set side=right
+#   restG4 Calibration.yaml --set isotope=Fe55
+#   restG4 Calibration.yaml --set gas=Neon2%Isobutane2.0bar
+# side: the port, left (z = +80 mm, the side of the GEM, plane 1) or right (z = -80 mm, plane 0); the source
+#   is a point at the centre of the slot of its shutter (both open in the geometry; the slot of the right one
+#   39 mm from the axis of its port, maybe wrong in trexdm-geometry).
+# isotope: the Geant4 name of the ion, e.g. Cd109 (22-25 keV Ag X-rays, 88 keV), Fe55 (5.9 and 6.5 keV).
+# gas: by default that of the geometry (Ne + 2% iC4H10 at 1.1 bar, as the default of Geant4ToRaw.yaml).
+# Output: Run<runNumber>_<isotope>_<side>_calibration_TREXDM.root, the input of Geant4ToRaw.yaml.
+
+parameters:
+  isotope: "Cd109"
+  side: "left"
+  # Geometry (geometry/trexdm.gdml)
+  gas: "Neon2%Isobutane1.1bar"
+
+g4Manager:
+  class: "TRestGeant4Manager"
+
+  run:
+    class: "TRestRun"
+    mainDataPath: ""
+    verbose: "info"
+    experimentName: "TREXDM"
+    runType: "simulation"
+    runNumber: "1"
+    runTag: "${PARAM:isotope}_${PARAM:side}_calibration"
+    outputFileName: "Run[runNumber]_[runTag]_[experimentName].root"
+    runDescription: ""
+    runUser: "${ENV:USER}"
+
+  geant4Metadata:
+    class: "TRestGeant4Metadata"
+    gdmlFilename: "../geometry/trexdm.gdml"
+    nRequestedEntries: 10000           # events with energy in the active gas (-e)
+    saveAllEvents: false
+    fullChain: true                    # the daughters decay too (109mAg, 39.6 s)
+    removeUnwantedTracks: true
+    removeUnwantedTracksKeepZeroEnergyTracks: true
+    activateAllVolumes: true
+
+    activeVolumes:                     # the active gas (geometry/trexdm.gdml)
+      - name: "driftGasLeft"
+        maxStep: 100 um
+        sensitive: true
+      - name: "transferGasLeft"
+        maxStep: 100 um
+        sensitive: true
+      - name: "driftGasRight"
+        maxStep: 100 um
+        sensitive: true
+
+    generator:
+      select: "${PARAM:side}"
+      type: "point"
+      source:                          # the ion at rest, it decays
+        particle: "${PARAM:isotope}"
+        angular:
+          type: "isotropic"
+        energy:
+          type: "mono"
+          energy: 0 keV
+      cases:                           # centre of the slot of the shutter (computed from the geometry)
+        left:
+          position: [180 mm, -6.5 mm, 87.3 mm]
+        right:
+          position: [180 mm, -30.4 mm, -55.1 mm]
+
+  physicsG4:
+    include: "physics.yaml:decays"

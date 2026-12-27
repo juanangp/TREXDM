@@ -1,0 +1,96 @@
+# Gain map of a Micromegas plane of TREX-DM (TRestDataSetGainMap, as the legacy
+# framework/examples/calibrationCorrection.rml: 5 x 5 segments of the plane): the peaks are fitted in each
+# segment of the readout of the dataset (the readout of its plane) in the reference dataset, a run with a
+# large statistics over the whole plane, and gainMap_Energy (keV, the segment of the event) and
+# gainMap_EnergyNoSegmentation (the whole plane) are added to the dataset processed. A single reference gives
+# the map of every run, calibrations and backgrounds: a 37Ar run (the gas, point-like
+# events of 2.82 keV over the whole volume, both planes). The map corrects the inhomogeneities; the plane
+# illuminated by the 109Cd source is then calibrated run by run with its 109Cd
+# calibration as in IAXO (Calibration.yaml, on gainMap_Energy), the other plane keeps gainMap_Energy.
+# The reference itself first, then every dataset with it (DataChain.sh):
+#   restManager --c GainMap.yaml --i Dataset_Reference1001_Plane0.root \
+#     --set save=GainMap_Reference1001_Plane0.pdf
+#   restManager --c GainMap.yaml --i Dataset_Background1002_Plane0.root \
+#     --set reference=Dataset_Reference1001_Plane0_GainMap.root --set save=GainMap_Background1002_Plane0.pdf
+# (outputs Dataset_<sample>_Plane<plane>_GainMap.root and the spectra of `save`).
+# A dataset processed by this file as reference: its gain map read, not fitted (a refit in restRoot is kept,
+# TRestDataSetGainMap ReadFromFile/Refit/UpdateFile). The reference and the dataset of the same plane.
+# source: the peaks of the reference:
+#   ar37:  the K line of 37Ar (2.82 keV), with the point (0, 0); the range of the spectra automatic (the gain
+#          of the planes differs: with and without GEM);
+#   ar37L: the L line of 37Ar (0.27 keV, ~10 % of the K line), with the point (0, 0), in the range
+#          [0, maxRangeL]: for the plane with GEM when its K line saturates (the strips of the K line
+#          recovered by recSat give a position not proportional to that of the L line: a map, not an
+#          absolute calibration);
+#   cd109: the copper fluorescence (8.0 keV, the maximum of the 109Cd spectra) and the Ag K lines (22.1 and
+#          24.9 keV, one peak at 22.5 keV as legacy), only for the plane of the source; the 22.5 keV window
+#          wide above its estimated position (energy * maximum / 8.0): the ratio of the positions can be
+#          larger than 2.8 (threshold losses of the 8 keV events).
+
+parameters:
+  reference: ""                        # the reference of the map: a dataset of the same plane (fitted), a
+                                       # GainMap output (read) or empty (fitted on the dataset processed)
+  source: "ar37"                       # the peaks of the reference: ar37, ar37L or cd109
+  save: "GainMap.pdf"
+  minEntries: 100                      # segments or peak windows with less events: their neighbours (low
+                                       # for the L line, ~10 % of the events)
+  maxRange: 40000                      # cd109: of trackAnalysis_MaxTrackEnergy (ADC), above the Ag K peak
+  maxRangeL: 5000                      # ar37L: of trackAnalysis_MaxTrackEnergy (ADC), above the L peak
+  plotRange: 40                        # keV of the spectra of `save` (e.g. 10 for a 37Ar run)
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  dataSetProcessing:
+    class: "TRestDataSetProcessManager"
+    inputFileName: ""                  # --i
+    inputFormat: "Dataset_[sample]_[plane].root"
+    outputFileName: "Dataset_[sample]_[plane]_GainMap.root"
+
+    gainMap:
+      select: "${PARAM:source}"
+      class: "TRestDataSetGainMap"
+      referenceFileName: "${PARAM:reference}"
+      observable: "trackAnalysis_MaxTrackEnergy"
+      spatialObservableX: "trackAnalysis_MaxTrack_XZ_MeanX"
+      spatialObservableY: "trackAnalysis_MaxTrack_YZ_MeanY"
+      readout: ""                      # the data readout of the dataset (its plane)
+      segments: [5, 5]
+      nBins: 200
+      minEntries: "${PARAM:minEntries}"
+      fillRejected: true               # a rejected segment with the mean of its valid neighbours
+      cases:
+        ar37:
+          zeroPoint: true
+          peaks:
+            - {energy: "2.82 keV", window: [0.3, 0.3]}
+        ar37L:
+          zeroPoint: true
+          range: [0, "${PARAM:maxRangeL}"]
+          peaks:
+            - {energy: "0.27 keV", window: [0.5, 0.5]}
+        cd109:
+          range: [0, "${PARAM:maxRange}"]
+          peaks:
+            - {energy: "8.0 keV", window: [0.3, 0.3]}   # the maximum of the spectrum
+            - {energy: "22.5 keV", window: [0.15, 0.5]}
+
+  # Spectra of the output dataset (no inputFileName)
+  gainMapPlots:
+    class: "TRestAnalysisPlot"
+    previewPlot: false
+    canvasSize: [800, 600]
+    canvasDivisions: [1, 1]
+    save: "${PARAM:save}"
+    plots:
+      - name: "GainMap"
+        xLabel: "Energy (keV)"
+        yLabel: "Counts"
+        legend: true
+        histos:
+          - name: "Segments"
+            variables: [{name: "gainMap_Energy", range: [0, "${PARAM:plotRange}"], nBins: 200}]
+          - name: "No segmentation"
+            variables: [{name: "gainMap_EnergyNoSegmentation", range: [0, "${PARAM:plotRange}"], nBins: 200}]
+            lineColor: "kRed+1"
