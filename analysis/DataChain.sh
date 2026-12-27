@@ -10,9 +10,9 @@
 #      (<output dir>/<run>), several files at a time; a file already processed is skipped (a marker
 #      <output>.done is written when its restManager ends without error), so the script can be launched
 #      again after a stop or when new runs are taken;
-#   2. in <output dir>/datasets, for each plane (a single reference for the gain map, 37Ar runs; the
-#      energy of the plane illuminated by the 109Cd source fixed run by run by its calibration as in IAXO,
-#      that of the other plane by the map):
+#   2. in <output dir>/datasets, for each plane (a single reference for the gain map of the plane, 37Ar runs;
+#      the energy of the plane illuminated by the 109Cd source fixed run by run by its calibration as in
+#      IAXO, that of the other plane by the map):
 #      - the dataset of each run of the pairs from its files not excluded (links in
 #        files/<sample>_Plane<plane>; datasets/DataSet.yaml: Dataset_<sample>_Plane<plane>.root, <sample>
 #        Calibration<run> or Background<run>), and that of the reference (<sample> Reference<run>, or
@@ -34,9 +34,13 @@
 # jobs: restManager processes at a time in step 1 (8 by default). The reference runs: a run, or a list
 # separated by commas of runs and ranges first-last (every run of a range in the data dir), not backgrounds
 # of the pairs (37Ar runs taken in the same conditions, or a calibration of the pairs with
-# GAIN_MAP_SOURCE=cd109).
+# GAIN_MAP_SOURCE=cd109); those of every plane without REFERENCE_RUNS_<plane>. A reference run not in the
+# pairs is processed only in the planes of which it is the reference.
 # Environment variables (optional):
 #   PLANES: the planes (default "0 1");
+#   REFERENCE_RUNS_<plane>: the reference runs of a plane (as <reference runs>), e.g.
+#     REFERENCE_RUNS_1=1004-1006 when the K line of the plane with GEM saturates in the reference of the
+#     other plane;
 #   STEP: all (default), files (step 1 only) or datasets (step 2 only);
 #   RAW_TO_TRACKS_OPTIONS: options of RawToTracks.yaml for every file, e.g. "--set driftField=280V/cm";
 #   RUN_OPTIONS: a file of options of RawToTracks.yaml per run (after RAW_TO_TRACKS_OPTIONS), a line per run
@@ -74,22 +78,27 @@ outputDir=$(realpath -m "$outputDir")
 pairsFile=$(realpath -m "$pairsFile")
 logs=$outputDir/logs
 source "$config/ReadPairs.sh"
-if ! [[ $referenceList =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
-    echo "$usage (the reference runs a run or a list of runs and ranges, e.g. 1001,1004-1006)"
-    exit 1
-fi
-# The reference runs, each once in increasing order
-referenceRuns=()
-for range in ${referenceList//,/ }; do
-    first=$((10#${range%-*}))
-    last=$((10#${range#*-}))
-    if [ "$first" -gt "$last" ]; then
-        echo "$usage (the range of reference runs $range decreasing)"
+# The runs of a list of runs and ranges (e.g. 1001,1004-1006), each once in increasing order, separated by
+# spaces; returns 1 for a wrong list or a decreasing range: runList <list>
+runList() {
+    local range run runs=()
+    [[ $1 =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || return 1
+    for range in ${1//,/ }; do
+        [ $((10#${range%-*})) -le $((10#${range#*-})) ] || return 1
+        for ((run = 10#${range%-*}; run <= 10#${range#*-}; run++)); do runs+=("$run"); done
+    done
+    printf '%s\n' "${runs[@]}" | sort -nu | paste -sd' '
+}
+# The reference runs of each plane: REFERENCE_RUNS_<plane>, otherwise the argument <reference runs>
+declare -A referenceRunsOf=()
+for plane in $planes; do
+    variable=REFERENCE_RUNS_$plane
+    if ! referenceRunsOf[$plane]=$(runList "${!variable:-$referenceList}"); then
+        echo "$usage (the reference runs of plane $plane '${!variable:-$referenceList}': a run or a list of" \
+            "runs and ranges first-last, e.g. 1001,1004-1006)"
         exit 1
     fi
-    for ((run = first; run <= last; run++)); do referenceRuns+=("$run"); done
 done
-mapfile -t referenceRuns < <(printf '%s\n' "${referenceRuns[@]}" | sort -nu)
 if [ -n "$runOptionsFile" ]; then
     runOptionsFile=$(realpath -m "$runOptionsFile")
     if [ ! -f "$runOptionsFile" ]; then
@@ -194,24 +203,32 @@ fi
 # The pairs and the reference, checked before anything is launched: their runs in the data dir
 readPairs "$pairsFile" || exit 1
 pairRuns="${calibrations[*]} ${backgrounds[*]}"
+# The runs processed and the planes of each one (planesOf): the runs of the pairs in every plane, the
+# reference runs in the planes of which they are the reference
+declare -A planesOf=() referenceSampleOf=()
 runs=
-for run in "${referenceRuns[@]}"; do
-    if [ -n "${calibrationOf[$run]}" ]; then
-        echo "The reference run $run is a background of $pairsFile"
-        exit 1
+for run in $pairRuns; do planesOf[$run]=$planes; done
+for plane in $planes; do
+    read -ra referenceRuns <<<"${referenceRunsOf[$plane]}"
+    for run in "${referenceRuns[@]}"; do
+        if [ -n "${calibrationOf[$run]}" ]; then
+            echo "The reference run $run of plane $plane is a background of $pairsFile"
+            exit 1
+        fi
+        [ -z "${planesOf[$run]}" ] && runs+="$run "
+        [[ " ${planesOf[$run]} " == *" $plane "* ]] || planesOf[$run]+="${planesOf[$run]:+ }$plane"
+    done
+    # The sample of the reference of the gain map of the plane: that of a single calibration of the pairs,
+    # otherwise Reference<run> or Reference<first>-<last>, a dataset of all its reference runs
+    if [ "${#referenceRuns[@]}" = "1" ] && [[ " ${calibrations[*]} " == *" ${referenceRuns[0]} "* ]]; then
+        referenceSampleOf[$plane]=$(sampleOf "${referenceRuns[0]}")
+    elif [ "${#referenceRuns[@]}" = "1" ]; then
+        referenceSampleOf[$plane]=Reference${referenceRuns[0]}
+    else
+        referenceSampleOf[$plane]=Reference${referenceRuns[0]}-${referenceRuns[-1]}
     fi
-    [[ " $pairRuns " == *" $run "* ]] || runs+="$run "
 done
 runs+=$pairRuns
-# The sample of the reference of the gain map: that of a single calibration of the pairs, otherwise
-# Reference<run> or Reference<first>-<last>, a dataset of all the reference runs
-if [ "${#referenceRuns[@]}" = "1" ] && [[ " ${calibrations[*]} " == *" ${referenceRuns[0]} "* ]]; then
-    referenceSample=$(sampleOf "${referenceRuns[0]}")
-elif [ "${#referenceRuns[@]}" = "1" ]; then
-    referenceSample=Reference${referenceRuns[0]}
-else
-    referenceSample=Reference${referenceRuns[0]}-${referenceRuns[-1]}
-fi
 for run in $runs; do
     if [ -z "${runFiles[$run]}" ]; then
         echo "The run $run has no files in $dataDir"
@@ -227,9 +244,10 @@ planeSource() {
     local variable=GAIN_MAP_SOURCE_$1
     echo "${!variable:-$gainMapSource}"
 }
-sources=
-for plane in $planes; do sources+="${sources:+, }plane $plane $(planeSource "$plane")"; done
-echo "# Reference of the gain map: $referenceSample, runs ${referenceRuns[*]} ($sources)"
+for plane in $planes; do
+    echo "# Reference of the gain map of plane $plane: ${referenceSampleOf[$plane]}, runs" \
+        "${referenceRunsOf[$plane]} ($(planeSource "$plane"))"
+done
 echo "# Planes calibrated by their 109Cd calibration: ${calibratedPlanes:-none}"
 
 if [ "$dryRun" = "1" ]; then
@@ -274,7 +292,7 @@ if [ "$step" = "all" ] || [ "$step" = "files" ]; then
         for file in "${files[@]}"; do
             daqFile "$file"
             isExcluded "$fileSubrun" "${excluded[$run]}" && continue
-            for plane in $planes; do
+            for plane in ${planesOf[$run]}; do
                 if [ "$dryRun" = "1" ]; then
                     processFile "$file" "$folder" "$plane"
                     continue
@@ -326,15 +344,18 @@ if [ "$step" = "all" ] || [ "$step" = "datasets" ]; then
         for run in $pairRuns; do
             makeDataSet "$(sampleOf "$run")" "$plane" "$run" || failed=1
         done
+        referenceSample=${referenceSampleOf[$plane]}
         if [[ $referenceSample == Reference* ]]; then
-            makeDataSet "$referenceSample" "$plane" "${referenceRuns[@]}" || failed=1
+            # shellcheck disable=SC2086 # the runs separated by spaces
+            makeDataSet "$referenceSample" "$plane" ${referenceRunsOf[$plane]} || failed=1
         fi
         reference=${referenceSample}_Plane$plane
         map=Dataset_${reference}_GainMap.root
         source=$(planeSource "$plane")
         plotRange=40
         [ "$source" = "ar37" ] && plotRange=10
-        [ "$source" = "ar37L" ] && plotRange=15
+        # ar37L: the L line corrected by the map (the K line of saturated strips is not)
+        [ "$source" = "ar37L" ] && plotRange=1
         if ! execute "$logs/gainmap_$reference.log" 0 restManager --c "$config/datasets/GainMap.yaml" \
             --i "Dataset_$reference.root" --set source="$source" --set plotRange=$plotRange \
             --set save="GainMap_$reference.pdf" $GAIN_MAP_OPTIONS; then
