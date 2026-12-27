@@ -4,21 +4,22 @@
 # e.g. R01001_Calibration37Ar_Vm_<V>_Vd_<V/cm/bar>_Pr_<bar>_Gain_<g>_Shape_<s>_Clock_<c>.root) with the
 # configurations of this repository, both Micromegas planes, in two steps:
 #   1. every file of the runs of the file of pairs (ReadPairs.sh: each background with its 109Cd calibration)
-#      and of the reference of the gain map, but the excluded subruns: RawToTracks.yaml of each plane
+#      and of the reference runs of the gain map, but the excluded subruns: RawToTracks.yaml of each plane
 #      (R<run>_<subrun>_ANA_<tag>_TREXDM_Plane<plane>_<type>.root, R<run>_ANA_<tag>_TREXDM_Plane<plane>.root
 #      for feminos-daq) in the folder of its run
 #      (<output dir>/<run>), several files at a time; a file already processed is skipped (a marker
 #      <output>.done is written when its restManager ends without error), so the script can be launched
 #      again after a stop or when new runs are taken;
-#   2. in <output dir>/datasets, for each plane (a single reference for the gain map, a 37Ar run; the
+#   2. in <output dir>/datasets, for each plane (a single reference for the gain map, 37Ar runs; the
 #      energy of the plane illuminated by the 109Cd source fixed run by run by its calibration as in IAXO,
 #      that of the other plane by the map):
-#      - the dataset of each run from its files not excluded (links in files/<sample>_Plane<plane>;
-#        datasets/DataSet.yaml: Dataset_<sample>_Plane<plane>.root, <sample> Calibration<run>,
-#        Background<run>, or Reference<run> for the reference of the map if it is not a calibration of the
-#        pairs);
-#      - the gain map of the reference run, a 37Ar run (GAIN_MAP_SOURCE) with a large statistics over the
-#        whole plane, fitted on its dataset (datasets/GainMap.yaml: Dataset_<reference sample>_Plane<plane>_
+#      - the dataset of each run of the pairs from its files not excluded (links in
+#        files/<sample>_Plane<plane>; datasets/DataSet.yaml: Dataset_<sample>_Plane<plane>.root, <sample>
+#        Calibration<run> or Background<run>), and that of the reference (<sample> Reference<run>, or
+#        Reference<first>-<last> for several runs, all their files in a single dataset; the dataset of the
+#        calibration when the reference is a single calibration of the pairs);
+#      - the gain map of the reference, 37Ar runs (GAIN_MAP_SOURCE) with a large statistics over the whole
+#        plane, fitted on its dataset (datasets/GainMap.yaml: Dataset_<reference sample>_Plane<plane>_
 #        GainMap.root), and every run corrected by it (Dataset_<sample>_Plane<plane>_GainMap.root,
 #        gainMap_Energy in keV of the map; the spectra GainMap_<sample>_Plane<plane>.pdf): the energy of the
 #        planes without 109Cd calibration;
@@ -27,11 +28,13 @@
 #        (datasets/Calibration.yaml on gainMap_Energy: Dataset_<sample>_Plane<plane>_Calibrated.root,
 #        calib_Energy; EnergySpectrum_<sample>_Plane<plane>.pdf).
 # Usage, from any folder (rest-for-physics-toolkit set up, e.g. source <install>/thisREST.sh):
-#   TREXDM/analysis/DataChain.sh <data dir> <output dir> <file of pairs> <reference run> [jobs]
-#   e.g. TREXDM/analysis/DataChain.sh /data/trexdm /scratch/trexdm /scratch/trexdm/pairs.txt 1001 16 \
-#       2>&1 | tee chain.log
-# jobs: restManager processes at a time in step 1 (8 by default). The reference run is a run of the data dir
-# not a background of the pairs (a 37Ar run, or a calibration of the pairs with GAIN_MAP_SOURCE=cd109).
+#   TREXDM/analysis/DataChain.sh <data dir> <output dir> <file of pairs> <reference runs> [jobs]
+#   e.g. TREXDM/analysis/DataChain.sh /data/trexdm /scratch/trexdm /scratch/trexdm/pairs.txt 1001,1004-1006 \
+#       16 2>&1 | tee chain.log
+# jobs: restManager processes at a time in step 1 (8 by default). The reference runs: a run, or a list
+# separated by commas of runs and ranges first-last (every run of a range in the data dir), not backgrounds
+# of the pairs (37Ar runs taken in the same conditions, or a calibration of the pairs with
+# GAIN_MAP_SOURCE=cd109).
 # Environment variables (optional):
 #   PLANES: the planes (default "0 1");
 #   STEP: all (default), files (step 1 only) or datasets (step 2 only);
@@ -51,11 +54,11 @@
 #   DRY_RUN=1: the commands are written (with the folder where each one runs), not launched.
 # Needs bash 4.3 or later (wait -n).
 
-usage="Usage: DataChain.sh <data dir> <output dir> <file of pairs> <reference run> [jobs]"
+usage="Usage: DataChain.sh <data dir> <output dir> <file of pairs> <reference runs> [jobs]"
 dataDir=${1:?$usage}
 outputDir=${2:?$usage}
 pairsFile=${3:?$usage}
-referenceRun=${4:?$usage}
+referenceList=${4:?$usage}
 jobs=${5:-8}
 config=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 step=${STEP:-all}
@@ -71,11 +74,22 @@ outputDir=$(realpath -m "$outputDir")
 pairsFile=$(realpath -m "$pairsFile")
 logs=$outputDir/logs
 source "$config/ReadPairs.sh"
-if ! [[ $referenceRun =~ ^[0-9]+$ ]]; then
-    echo "$usage (the reference run a number)"
+if ! [[ $referenceList =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]]; then
+    echo "$usage (the reference runs a run or a list of runs and ranges, e.g. 1001,1004-1006)"
     exit 1
 fi
-referenceRun=$((10#$referenceRun))
+# The reference runs, each once in increasing order
+referenceRuns=()
+for range in ${referenceList//,/ }; do
+    first=$((10#${range%-*}))
+    last=$((10#${range#*-}))
+    if [ "$first" -gt "$last" ]; then
+        echo "$usage (the range of reference runs $range decreasing)"
+        exit 1
+    fi
+    for ((run = first; run <= last; run++)); do referenceRuns+=("$run"); done
+done
+mapfile -t referenceRuns < <(printf '%s\n' "${referenceRuns[@]}" | sort -nu)
 if [ -n "$runOptionsFile" ]; then
     runOptionsFile=$(realpath -m "$runOptionsFile")
     if [ ! -f "$runOptionsFile" ]; then
@@ -159,16 +173,6 @@ daqFile() {
     fileTag=${BASH_REMATCH[2]%%_Vm_*}
 }
 
-# The sample of a run: Calibration<run> or Background<run> (sampleOf of ReadPairs.sh), Reference<run> for the
-# reference of the gain map if it is not a calibration of the pairs
-runSample() {
-    if [ "$1" = "$referenceRun" ] && [[ " ${calibrations[*]} " != *" $1 "* ]]; then
-        echo "Reference$1"
-    else
-        sampleOf "$1"
-    fi
-}
-
 # The files of each run of the data dir (runFiles, one per line); a run of feminos-daq has a single file
 declare -A runFiles=() runFormat=()
 for file in "$dataDir"/*; do
@@ -189,12 +193,25 @@ fi
 
 # The pairs and the reference, checked before anything is launched: their runs in the data dir
 readPairs "$pairsFile" || exit 1
-if [ -n "${calibrationOf[$referenceRun]}" ]; then
-    echo "The reference run $referenceRun is a background of $pairsFile"
-    exit 1
+pairRuns="${calibrations[*]} ${backgrounds[*]}"
+runs=
+for run in "${referenceRuns[@]}"; do
+    if [ -n "${calibrationOf[$run]}" ]; then
+        echo "The reference run $run is a background of $pairsFile"
+        exit 1
+    fi
+    [[ " $pairRuns " == *" $run "* ]] || runs+="$run "
+done
+runs+=$pairRuns
+# The sample of the reference of the gain map: that of a single calibration of the pairs, otherwise
+# Reference<run> or Reference<first>-<last>, a dataset of all the reference runs
+if [ "${#referenceRuns[@]}" = "1" ] && [[ " ${calibrations[*]} " == *" ${referenceRuns[0]} "* ]]; then
+    referenceSample=$(sampleOf "${referenceRuns[0]}")
+elif [ "${#referenceRuns[@]}" = "1" ]; then
+    referenceSample=Reference${referenceRuns[0]}
+else
+    referenceSample=Reference${referenceRuns[0]}-${referenceRuns[-1]}
 fi
-runs="${calibrations[*]} ${backgrounds[*]}"
-[[ " $runs " == *" $referenceRun "* ]] || runs="$referenceRun $runs"
 for run in $runs; do
     if [ -z "${runFiles[$run]}" ]; then
         echo "The run $run has no files in $dataDir"
@@ -212,8 +229,8 @@ planeSource() {
 }
 sources=
 for plane in $planes; do sources+="${sources:+, }plane $plane $(planeSource "$plane")"; done
-echo "# Reference of the gain map: $referenceRun ($sources); planes calibrated by their 109Cd" \
-    "calibration: ${calibratedPlanes:-none}"
+echo "# Reference of the gain map: $referenceSample, runs ${referenceRuns[*]} ($sources)"
+echo "# Planes calibrated by their 109Cd calibration: ${calibratedPlanes:-none}"
 
 if [ "$dryRun" = "1" ]; then
     echo "# Dry run: the commands are not launched"
@@ -274,25 +291,27 @@ if [ "$step" = "all" ] || [ "$step" = "files" ]; then
     wait
 fi
 
-# The dataset of a run for a plane from its outputs without the excluded subruns (links in
-# files/<sample>_Plane<plane>): makeDataSet <run> <plane>
+# The dataset of a sample for a plane from the outputs of its runs without the excluded subruns (links in
+# files/<sample>_Plane<plane>): makeDataSet <sample> <plane> <run> [run...]
 makeDataSet() {
-    local run=$1 plane=$2 sample ana name
-    sample=$(runSample "$run")
+    local sample=$1 plane=$2 run ana name
+    shift 2
     local links=files/${sample}_Plane$plane
     doCommand mkdir -p "$links"
     # The links of a previous launch (the excluded subruns may have changed)
     doCommand find "$links" -maxdepth 1 -type l -delete
-    for ana in "$outputDir/$run"/R*_ANA_*_Plane${plane}{_*,}.root; do
-        [ -f "$ana" ] || continue
-        name=${ana##*/}
-        # The subrun of the FEMDAQ (R<run>_<subrun>_ANA_...); feminos-daq, a file per run, never excluded
-        if [[ $name =~ ^R[0-9]{5}_([0-9]{3})_ANA_ ]] &&
-            isExcluded "${BASH_REMATCH[1]}" "${excluded[$run]}"; then
-            echo "# $name excluded"
-            continue
-        fi
-        doCommand ln -sfn "$ana" "$links/"
+    for run in "$@"; do
+        for ana in "$outputDir/$run"/R*_ANA_*_Plane${plane}{_*,}.root; do
+            [ -f "$ana" ] || continue
+            name=${ana##*/}
+            # The subrun of the FEMDAQ (R<run>_<subrun>_ANA_...); feminos-daq, a file per run, never excluded
+            if [[ $name =~ ^R[0-9]{5}_([0-9]{3})_ANA_ ]] &&
+                isExcluded "${BASH_REMATCH[1]}" "${excluded[$run]}"; then
+                echo "# $name excluded"
+                continue
+            fi
+            doCommand ln -sfn "$ana" "$links/"
+        done
     done
     execute "$logs/dataset_${sample}_Plane$plane.log" 0 restManager --c "$config/datasets/DataSet.yaml" \
         --i "$links/R*_ANA_*.root" --o "Dataset_${sample}_Plane$plane.root"
@@ -304,10 +323,13 @@ if [ "$step" = "all" ] || [ "$step" = "datasets" ]; then
     changeTo "$outputDir/datasets" || exit 1
     failed=0
     for plane in $planes; do
-        for run in $runs; do
-            makeDataSet "$run" "$plane" || failed=1
+        for run in $pairRuns; do
+            makeDataSet "$(sampleOf "$run")" "$plane" "$run" || failed=1
         done
-        reference=$(runSample "$referenceRun")_Plane$plane
+        if [[ $referenceSample == Reference* ]]; then
+            makeDataSet "$referenceSample" "$plane" "${referenceRuns[@]}" || failed=1
+        fi
+        reference=${referenceSample}_Plane$plane
         map=Dataset_${reference}_GainMap.root
         source=$(planeSource "$plane")
         plotRange=40
@@ -316,13 +338,13 @@ if [ "$step" = "all" ] || [ "$step" = "datasets" ]; then
         if ! execute "$logs/gainmap_$reference.log" 0 restManager --c "$config/datasets/GainMap.yaml" \
             --i "Dataset_$reference.root" --set source="$source" --set plotRange=$plotRange \
             --set save="GainMap_$reference.pdf" $GAIN_MAP_OPTIONS; then
-            echo "FAILED gain map of the reference run $referenceRun, plane $plane"
+            echo "FAILED gain map of the reference $referenceSample, plane $plane"
             failed=1
             continue
         fi
-        for run in $runs; do
-            [ "$run" = "$referenceRun" ] && continue
-            sample=$(runSample "$run")
+        for run in $pairRuns; do
+            sample=$(sampleOf "$run")
+            [ "$sample" = "$referenceSample" ] && continue
             execute "$logs/gainmap_${sample}_Plane$plane.log" 0 restManager \
                 --c "$config/datasets/GainMap.yaml" --i "Dataset_${sample}_Plane$plane.root" \
                 --set reference="$map" --set save="GainMap_${sample}_Plane$plane.pdf" || failed=1
