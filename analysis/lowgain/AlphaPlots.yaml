@@ -8,8 +8,10 @@
 # with their maxima at about the same time, are below it, the alphas above; its distribution in the plot
 # MaxAmplitude, to tune it to the gain of the run) and its X/Y energy balance
 # (trackAnalysis_EnergyBalance_XZ_YZ of RawToAlphas.yaml, as IAXO) within maxEnergyBalance (the noisy events,
-# the strips of a chip oscillating, give more charge to the X or to the Y strips; the plot EnergyBalance),
-# split by their direction along the drift
+# the strips of a chip oscillating, give more charge to the X or to the Y strips; the plot EnergyBalance)
+# and fewer than maxSignals strips with signal (rawAna_NGoodSignals: events firing the whole plane, ~510
+# strips with ~60 times the energy of an alpha, give a false track from corner to corner; an alpha of 8 cm
+# fires ~100 strips; the plot Signals), split by their direction along the drift
 # (tckLineAna_Downwards, its sign depending on the plane: RawToAlphas.yaml):
 #   towardsReadout: the origin farther from the readout than the end (e.g. an alpha from the cathode);
 #   towardsCathode: the opposite (e.g. from the mesh);
@@ -23,6 +25,7 @@ parameters:
   minEnergy: 1000                      # ADC
   minAmplitude: 800                    # ADC, the largest amplitude of the strips of the event
   maxEnergyBalance: 0.5                # |E_X - E_Y| / (E_X + E_Y) of the main track
+  maxSignals: 200                      # strips with signal
   maxEnergy: 1000000                   # ADC
   maxLength: 100                       # mm
 
@@ -50,14 +53,15 @@ manager:
       energy: "tckLineAna_Energy > ${PARAM:minEnergy}"
       amplitude: "rawAna_MaxPeakAmplitude > ${PARAM:minAmplitude}"
       balance: "abs(trackAnalysis_EnergyBalance_XZ_YZ) < ${PARAM:maxEnergyBalance}"
+      signals: "rawAna_NGoodSignals < ${PARAM:maxSignals}"
 
   alphaPlots:
     class: "TRestAnalysisPlot"
     inputFileName: "Dataset_${PARAM:sample}.root"
     previewPlot: false
     save: "AlphaPlots_${PARAM:sample}.pdf"
-    canvasSize: [3200, 2100]
-    canvasDivisions: [4, 3]
+    canvasSize: [4000, 2100]
+    canvasDivisions: [5, 3]
     panels:
       - textSize: 0.06
         cuts: ["fiducial"]
@@ -68,7 +72,8 @@ manager:
             position: [0.1, 0.55]
           - {text: "Mean angle: {mean(tckLineAna_Angle)|%.3f} rad", position: [0.1, 0.4]}
           - text: "Cut: |x|, |y| < ${PARAM:fiducialHalfSide} mm, E > ${PARAM:minEnergy} ADC, amplitude >
-              ${PARAM:minAmplitude} ADC, |balance| < ${PARAM:maxEnergyBalance}"
+              ${PARAM:minAmplitude} ADC, |balance| < ${PARAM:maxEnergyBalance}, strips <
+              ${PARAM:maxSignals}"
             position: [0.1, 0.25]
     plots:
       # The largest amplitude of the strips of every event (the cut minAmplitude): the collective noise
@@ -98,6 +103,21 @@ manager:
             variables: [{name: "trackAnalysis_EnergyBalance_XZ_YZ", range: [-1.05, 1.05], nBins: 84}]
           - name: "Alphas"
             variables: [{name: "trackAnalysis_EnergyBalance_XZ_YZ", range: [-1.05, 1.05], nBins: 84}]
+            cuts: ["fiducial"]
+            lineColor: "red"
+
+      # The strips with signal of every event (the cut maxSignals): the events firing the whole plane at
+      # ~510 strips, the alphas below ~100
+      - name: "Signals"
+        xLabel: "Strips with signal"
+        yLabel: "Counts"
+        logY: true
+        legend: true
+        histos:
+          - name: "All the events"
+            variables: [{name: "rawAna_NGoodSignals", range: [0, 600], nBins: 120}]
+          - name: "Alphas"
+            variables: [{name: "rawAna_NGoodSignals", range: [0, 600], nBins: 120}]
             cuts: ["fiducial"]
             lineColor: "red"
 
