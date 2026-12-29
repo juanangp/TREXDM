@@ -6,7 +6,10 @@
 # minEnergy (ADC, no calibration) and the largest amplitude of the strips of the event over minAmplitude
 # (rawAna_MaxPeakAmplitude, ADC: the collective noise events, many strips moving together at ~200-700 ADC
 # with their maxima at about the same time, are below it, the alphas above; its distribution in the plot
-# MaxAmplitude, to tune it to the gain of the run), split by their direction along the drift
+# MaxAmplitude, to tune it to the gain of the run) and its X/Y energy balance
+# (trackAnalysis_EnergyBalance_XZ_YZ of RawToAlphas.yaml, as IAXO) within maxEnergyBalance (the noisy events,
+# the strips of a chip oscillating, give more charge to the X or to the Y strips; the plot EnergyBalance),
+# split by their direction along the drift
 # (tckLineAna_Downwards, its sign depending on the plane: RawToAlphas.yaml):
 #   towardsReadout: the origin farther from the readout than the end (e.g. an alpha from the cathode);
 #   towardsCathode: the opposite (e.g. from the mesh);
@@ -19,6 +22,7 @@ parameters:
   fiducialHalfSide: 110                # mm
   minEnergy: 1000                      # ADC
   minAmplitude: 800                    # ADC, the largest amplitude of the strips of the event
+  maxEnergyBalance: 0.5                # |E_X - E_Y| / (E_X + E_Y) of the main track
   maxEnergy: 1000000                   # ADC
   maxLength: 100                       # mm
 
@@ -45,6 +49,7 @@ manager:
       originY: "abs(tckLineAna_OriginY) < ${PARAM:fiducialHalfSide}"
       energy: "tckLineAna_Energy > ${PARAM:minEnergy}"
       amplitude: "rawAna_MaxPeakAmplitude > ${PARAM:minAmplitude}"
+      balance: "abs(trackAnalysis_EnergyBalance_XZ_YZ) < ${PARAM:maxEnergyBalance}"
 
   alphaPlots:
     class: "TRestAnalysisPlot"
@@ -63,7 +68,7 @@ manager:
             position: [0.1, 0.55]
           - {text: "Mean angle: {mean(tckLineAna_Angle)|%.3f} rad", position: [0.1, 0.4]}
           - text: "Cut: |x|, |y| < ${PARAM:fiducialHalfSide} mm, E > ${PARAM:minEnergy} ADC, amplitude >
-              ${PARAM:minAmplitude} ADC"
+              ${PARAM:minAmplitude} ADC, |balance| < ${PARAM:maxEnergyBalance}"
             position: [0.1, 0.25]
     plots:
       # The largest amplitude of the strips of every event (the cut minAmplitude): the collective noise
@@ -78,6 +83,21 @@ manager:
             variables: [{name: "rawAna_MaxPeakAmplitude", range: [0, 4100], nBins: 82}]
           - name: "Alphas"
             variables: [{name: "rawAna_MaxPeakAmplitude", range: [0, 4100], nBins: 82}]
+            cuts: ["fiducial"]
+            lineColor: "red"
+
+      # The X/Y energy balance of the main track of every event (the cut maxEnergyBalance): the noisy
+      # events near -1 or 1, the alphas around 0
+      - name: "EnergyBalance"
+        xLabel: "(E_{X} - E_{Y}) / (E_{X} + E_{Y})"
+        yLabel: "Counts"
+        logY: true
+        legend: true
+        histos:
+          - name: "All the events"
+            variables: [{name: "trackAnalysis_EnergyBalance_XZ_YZ", range: [-1.05, 1.05], nBins: 84}]
+          - name: "Alphas"
+            variables: [{name: "trackAnalysis_EnergyBalance_XZ_YZ", range: [-1.05, 1.05], nBins: 84}]
             cuts: ["fiducial"]
             lineColor: "red"
 

@@ -13,8 +13,10 @@ manager:
     class: "TRestDataSet"
     filePattern: "R*_ALPHA*.root"  # --i
     # The line analysis of the main track (as AlphaCAMM), the number of signals, the largest amplitude and
-    # the spread of the peak times of the strips (the collective noise events: AlphaPlots.yaml), and the
-    # saturated pulses
+    # the spread of the peak times of the strips, the X/Y energy balance and the tracks (the noisy events:
+    # AlphaPlots.yaml), and the saturated pulses
     observables: ["tckLineAna_*", "rawAna_NSignals", "rawAna_NGoodSignals", "rawAna_MaxPeakAmplitude",
-                  "rawAna_MaxPeakTimeDelay", "recSat_SignalsSaturated", "recSat_SignalsRecovered"]
+                  "rawAna_MaxPeakTimeDelay", "recSat_SignalsSaturated", "recSat_SignalsRecovered",
+                  "trackAnalysis_EnergyBalance_XZ_YZ", "trackAnalysis_NTracks_XZ", "trackAnalysis_NTracks_YZ",
+                  "trackAnalysis_MaxTrackEnergyRatio"]
     outputFileName: "Dataset.root"  # --o

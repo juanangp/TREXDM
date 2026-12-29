@@ -1,10 +1,11 @@
 # Reconstruction and analysis of the alpha tracks of one Micromegas plane of TREX-DM in the runs of alphas
 # (the mesh of the plane at a low gain, the alphas not saturated; no energy calibration), as AlphaCAMM
 # (analysis/Analysis.yaml) without the details of its readout and DAQ (its zero suppression by the DAQ, its
-# gain map): the raw signals processed as ../RawToTracks.yaml (whole signals with their baseline; the same
-# processes up to rawToSignal, copied from it: change both files together), then as AlphaCAMM hits along
-# the whole pulse of each strip (signalToHits by integration windows), tracks, their linearization and the
-# line analysis of the main track (origin, end, length, angle, direction along the drift, energy in ADC).
+# gain map), with the X/Y energy balance of IAXO against the noisy events: the raw signals processed as
+# ../RawToTracks.yaml (whole signals with their baseline; the same processes up to rawToSignal, copied from
+# it: change both files together), then as AlphaCAMM hits along the whole pulse of each strip (signalToHits
+# by integration windows), tracks, their linearization and the line analysis of the main track (origin, end,
+# length, angle, direction along the drift, energy in ADC).
 # Launched by LowGainChain.sh, or from the parent of this repository, e.g.
 #   restManager --c TREXDM/analysis/lowgain/RawToAlphas.yaml --i Run01004_BkgAlphasRight_TREXDM_DAQ_001.root \
 #       --set plane=0 --set pressure=1.1bar --set driftField=100V/cm
@@ -162,6 +163,15 @@ manager:
     hitsToTrack:
       class: "TRestDetectorHitsToTrackProcess"
       clusterDistance: 3mm             # larger than the Z step of the hits and than the strip pitch
+    # The X/Y energy balance of the main track, (E_X - E_Y) / (E_X + E_Y), as IAXO (analysis/lowgain): an
+    # alpha gives a similar charge to the X and to the Y strips, a noisy event (the strips of a chip
+    # oscillating) does not (AlphaPlots.yaml: maxEnergyBalance); no event rejected here
+    trackAnalysis:
+      class: "TRestTrackAnalysisProcess"
+      cutsEnabled: false
+      projections: ["XZ", "YZ"]
+      gaussFit: false
+      observables: ["EnergyBalance_XZ_YZ", "NTracks_XZ", "NTracks_YZ", "MaxTrackEnergyRatio"]
     trackLinearization:
       class: "TRestTrackLinearizationProcess"
       maxNodes: 6
