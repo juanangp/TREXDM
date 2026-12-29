@@ -3,7 +3,10 @@
 #   restManager --c AlphaPlots.yaml --set sample=Alphas1004_Plane0 --set plane=0
 # All the plots, the alphas: the origin of the main track inside a centred square of half side
 # fiducialHalfSide (the readout: 256 + 256 strips of 0.96 mm, a square of 245.8 mm), its energy over
-# minEnergy (ADC, no calibration), split by their direction along the drift
+# minEnergy (ADC, no calibration) and the largest amplitude of the strips of the event over minAmplitude
+# (rawAna_MaxPeakAmplitude, ADC: the collective noise events, many strips moving together at ~200-700 ADC
+# with their maxima at about the same time, are below it, the alphas above; its distribution in the plot
+# MaxAmplitude, to tune it to the gain of the run), split by their direction along the drift
 # (tckLineAna_Downwards, its sign depending on the plane: RawToAlphas.yaml):
 #   towardsReadout: the origin farther from the readout than the end (e.g. an alpha from the cathode);
 #   towardsCathode: the opposite (e.g. from the mesh);
@@ -15,6 +18,7 @@ parameters:
   plane: 0
   fiducialHalfSide: 110                # mm
   minEnergy: 1000                      # ADC
+  minAmplitude: 800                    # ADC, the largest amplitude of the strips of the event
   maxEnergy: 1000000                   # ADC
   maxLength: 100                       # mm
 
@@ -40,14 +44,15 @@ manager:
       originX: "abs(tckLineAna_OriginX) < ${PARAM:fiducialHalfSide}"
       originY: "abs(tckLineAna_OriginY) < ${PARAM:fiducialHalfSide}"
       energy: "tckLineAna_Energy > ${PARAM:minEnergy}"
+      amplitude: "rawAna_MaxPeakAmplitude > ${PARAM:minAmplitude}"
 
   alphaPlots:
     class: "TRestAnalysisPlot"
     inputFileName: "Dataset_${PARAM:sample}.root"
     previewPlot: false
     save: "AlphaPlots_${PARAM:sample}.pdf"
-    canvasSize: [2400, 2100]
-    canvasDivisions: [3, 3]
+    canvasSize: [3200, 2100]
+    canvasDivisions: [4, 3]
     panels:
       - textSize: 0.06
         cuts: ["fiducial"]
@@ -57,9 +62,25 @@ manager:
           - text: "Alphas: {entries}, {entries / runLength|%.3g} per hour"
             position: [0.1, 0.55]
           - {text: "Mean angle: {mean(tckLineAna_Angle)|%.3f} rad", position: [0.1, 0.4]}
-          - text: "Cut: |x|, |y| < ${PARAM:fiducialHalfSide} mm, E > ${PARAM:minEnergy} ADC"
+          - text: "Cut: |x|, |y| < ${PARAM:fiducialHalfSide} mm, E > ${PARAM:minEnergy} ADC, amplitude >
+              ${PARAM:minAmplitude} ADC"
             position: [0.1, 0.25]
     plots:
+      # The largest amplitude of the strips of every event (the cut minAmplitude): the collective noise
+      # events at low amplitude, the alphas above
+      - name: "MaxAmplitude"
+        xLabel: "Largest amplitude of the strips (ADC)"
+        yLabel: "Counts"
+        logY: true
+        legend: true
+        histos:
+          - name: "All the events"
+            variables: [{name: "rawAna_MaxPeakAmplitude", range: [0, 4100], nBins: 82}]
+          - name: "Alphas"
+            variables: [{name: "rawAna_MaxPeakAmplitude", range: [0, 4100], nBins: 82}]
+            cuts: ["fiducial"]
+            lineColor: "red"
+
       - name: "TrackOrigin"
         xLabel: "X [mm]"
         yLabel: "Y [mm]"
