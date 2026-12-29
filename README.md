@@ -16,7 +16,7 @@ and `analysis/`.
 | `analysis/RawToTracks.yaml` | A Micromegas plane (`plane` 0 or 1): raw signals (data of the FEMDAQ or of feminos-daq, `input`, or simulation) to tracks and their analysis. |
 | `analysis/DataChain.sh` | The runs of a file of pairs (each background with its calibration, `analysis/ReadPairs.sh`; files of the FEMDAQ or of feminos-daq): RawToTracks of both planes for each file, then per plane the dataset of each run, the gain map of the reference runs (37Ar runs in a single dataset, the source per plane) applied to every run (`gainMap_Energy`), and in the plane of the 109Cd source the energy of each run calibrated with its calibration, as IAXO (`calib_Energy`). |
 | `analysis/datasets/DataSet.yaml` | Dataset of a plane from the outputs of RawToTracks (events with tracks in both projections). |
-| `analysis/datasets/GainMap.yaml` | Gain map of a plane (5 x 5 segments) fitted on a reference run (37Ar, 2.82 keV or its L line at 0.27 keV when the K line saturates; or 109Cd, 8.0 and 22.5 keV), applied to any dataset of the plane. |
+| `analysis/datasets/GainMap.yaml` | Gain map of a plane (10 x 10 segments by default) fitted on a reference run (37Ar, 2.82 keV or its L line at 0.27 keV when the K line saturates; or 109Cd, 8.0 and 22.5 keV), applied to any dataset of the plane. |
 | `analysis/datasets/Calibration.yaml` | Energy calibration of a dataset of a plane with the 109Cd peaks of its calibration, on the energy corrected by the gain map. |
 
 ## Geometry

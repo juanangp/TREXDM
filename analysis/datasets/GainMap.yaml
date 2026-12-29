@@ -1,5 +1,6 @@
 # Gain map of a Micromegas plane of TREX-DM (TRestDataSetGainMap, as the legacy
-# framework/examples/calibrationCorrection.rml: 5 x 5 segments of the plane): the peaks are fitted in each
+# framework/examples/calibrationCorrection.rml, with segments x segments of the plane, 10 x 10 by default
+# instead of the legacy 5 x 5): the peaks are fitted in each
 # segment of the readout of the dataset (the readout of its plane) in the reference dataset, a run with a
 # large statistics over the whole plane, and gainMap_Energy (keV, the segment of the event) and
 # gainMap_EnergyNoSegmentation (the whole plane) are added to the dataset processed. A single reference gives
@@ -32,6 +33,10 @@ parameters:
                                        # GainMap output (read) or empty (fitted on the dataset processed)
   source: "ar37"                       # the peaks of the reference: ar37, ar37L or cd109
   save: "GainMap.pdf"
+  segments: 10                         # segments in X and in Y (10 x 10 of 2.5 cm: ~400 events per segment
+                                       # in a 37Ar run of ~40000 events of the K line)
+  nBins: 100                           # bins of the spectra of the segments (fewer events per segment, fewer
+                                       # bins: the window of a segment is estimated from its maximum)
   minEntries: 100                      # segments or peak windows with less events: their neighbours (low
                                        # for the L line, ~10 % of the events)
   maxRange: 40000                      # cd109: of trackAnalysis_MaxTrackEnergy (ADC), above the Ag K peak
@@ -56,8 +61,8 @@ manager:
       spatialObservableX: "trackAnalysis_MaxTrack_XZ_MeanX"
       spatialObservableY: "trackAnalysis_MaxTrack_YZ_MeanY"
       readout: ""                      # the data readout of the dataset (its plane)
-      segments: [5, 5]
-      nBins: 200
+      segments: ["${PARAM:segments}", "${PARAM:segments}"]
+      nBins: "${PARAM:nBins}"
       minEntries: "${PARAM:minEntries}"
       fillRejected: true               # a rejected segment with the mean of its valid neighbours
       cases:
