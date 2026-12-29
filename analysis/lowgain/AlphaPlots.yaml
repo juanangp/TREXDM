@@ -1,0 +1,144 @@
+# Plots of the alphas of a plane in a run of alphas of TREX-DM (as AlphaCAMM analysis/plots/Plots.yaml),
+# from its dataset (DataSet.yaml) Dataset_<sample>.root, saved in AlphaPlots_<sample>.pdf:
+#   restManager --c AlphaPlots.yaml --set sample=Alphas1004_Plane0 --set plane=0
+# All the plots, the alphas: the origin of the main track inside a centred square of half side
+# fiducialHalfSide (the readout: 256 + 256 strips of 0.96 mm, a square of 245.8 mm), its energy over
+# minEnergy (ADC, no calibration), split by their direction along the drift
+# (tckLineAna_Downwards, its sign depending on the plane: RawToAlphas.yaml):
+#   towardsReadout: the origin farther from the readout than the end (e.g. an alpha from the cathode);
+#   towardsCathode: the opposite (e.g. from the mesh);
+# unknown (0) in neither. maxEnergy and maxLength: the ranges of the energy (ADC) and of the length (mm) in
+# the plots, to adapt to the gain and to the gas of the run.
+
+parameters:
+  sample: "Alphas"
+  plane: 0
+  fiducialHalfSide: 110                # mm
+  minEnergy: 1000                      # ADC
+  maxEnergy: 1000000                   # ADC
+  maxLength: 100                       # mm
+
+manager:
+  class: "TRestManager"
+  name: "manager"
+
+  # Downwards (origin z > end z) is towards the readout of plane 0 (z < 0) and towards the cathode for
+  # plane 1 (z > 0): its sign changed for plane 1
+  towardsReadout:
+    class: "TRestCut"
+    conditions:
+      towardsReadout: "(1 - 2 * ${PARAM:plane}) * tckLineAna_Downwards > 0"
+
+  towardsCathode:
+    class: "TRestCut"
+    conditions:
+      towardsCathode: "(1 - 2 * ${PARAM:plane}) * tckLineAna_Downwards < 0"
+
+  fiducial:
+    class: "TRestCut"
+    conditions:
+      originX: "abs(tckLineAna_OriginX) < ${PARAM:fiducialHalfSide}"
+      originY: "abs(tckLineAna_OriginY) < ${PARAM:fiducialHalfSide}"
+      energy: "tckLineAna_Energy > ${PARAM:minEnergy}"
+
+  alphaPlots:
+    class: "TRestAnalysisPlot"
+    inputFileName: "Dataset_${PARAM:sample}.root"
+    previewPlot: false
+    save: "AlphaPlots_${PARAM:sample}.pdf"
+    canvasSize: [2400, 2100]
+    canvasDivisions: [3, 3]
+    panels:
+      - textSize: 0.06
+        cuts: ["fiducial"]
+        labels:
+          - {text: "Run {run.runNumber}, {run.runTag}, plane ${PARAM:plane}", position: [0.1, 0.85]}
+          - {text: "Run duration: {runLength|%.2f} hours", position: [0.1, 0.7]}
+          - text: "Alphas: {entries}, {entries / runLength|%.3g} per hour"
+            position: [0.1, 0.55]
+          - {text: "Mean angle: {mean(tckLineAna_Angle)|%.3f} rad", position: [0.1, 0.4]}
+          - text: "Cut: |x|, |y| < ${PARAM:fiducialHalfSide} mm, E > ${PARAM:minEnergy} ADC"
+            position: [0.1, 0.25]
+    plots:
+      - name: "TrackOrigin"
+        xLabel: "X [mm]"
+        yLabel: "Y [mm]"
+        option: "colz"
+        cuts: ["fiducial"]
+        variables:
+          - {name: "tckLineAna_OriginX", range: [-130, 130], nBins: 130}
+          - {name: "tckLineAna_OriginY", range: [-130, 130], nBins: 130}
+
+      - name: "TrackEnd"
+        xLabel: "X [mm]"
+        yLabel: "Y [mm]"
+        option: "colz"
+        cuts: ["fiducial"]
+        variables:
+          - {name: "tckLineAna_EndX", range: [-130, 130], nBins: 130}
+          - {name: "tckLineAna_EndY", range: [-130, 130], nBins: 130}
+
+      - name: "Spectra"
+        xLabel: "Amplitude (ADC)"
+        yLabel: "Counts"
+        legend: true
+        histos:
+          - name: "Towards the readout"
+            variables: [{name: "tckLineAna_Energy", range: [0, "${PARAM:maxEnergy}"], nBins: 100}]
+            cuts: ["fiducial", "towardsReadout"]
+          - name: "Towards the cathode"
+            variables: [{name: "tckLineAna_Energy", range: [0, "${PARAM:maxEnergy}"], nBins: 100}]
+            cuts: ["fiducial", "towardsCathode"]
+            lineColor: "red"
+
+      - name: "TrackLengthEn"
+        xLabel: "Length (mm)"
+        yLabel: "Amplitude (ADC)"
+        option: "colz"
+        cuts: ["fiducial"]
+        variables:
+          - {name: "tckLineAna_Length", range: [0, "${PARAM:maxLength}"], nBins: 100}
+          - {name: "tckLineAna_Energy", range: [0, "${PARAM:maxEnergy}"], nBins: 100}
+
+      - name: "TrackLength"
+        xLabel: "Length (mm)"
+        yLabel: "Counts"
+        legend: true
+        histos:
+          - name: "Towards the readout"
+            variables: [{name: "tckLineAna_Length", range: [0, "${PARAM:maxLength}"], nBins: 100}]
+            cuts: ["fiducial", "towardsReadout"]
+          - name: "Towards the cathode"
+            variables: [{name: "tckLineAna_Length", range: [0, "${PARAM:maxLength}"], nBins: 100}]
+            cuts: ["fiducial", "towardsCathode"]
+            lineColor: "red"
+
+      - name: "TrackAngle"
+        xLabel: "Angle (rad)"
+        yLabel: "Counts"
+        cuts: ["fiducial"]
+        variables: [{name: "tckLineAna_Angle", range: [0, 3.142], nBins: 100}]
+
+      - name: "TrackAngleLength"
+        xLabel: "Angle (rad)"
+        yLabel: "Length (mm)"
+        option: "colz"
+        cuts: ["fiducial"]
+        variables:
+          - {name: "tckLineAna_Angle", range: [0, 3.142], nBins: 100}
+          - {name: "tckLineAna_Length", range: [0, "${PARAM:maxLength}"], nBins: 100}
+
+      - name: "Rate"
+        xLabel: "Date/time"
+        yLabel: "Rate (Hz)"
+        legend: true
+        scale: "binSize"
+        timeDisplay: true
+        histos:
+          - name: "Towards the readout"
+            variables: [{name: "timeSeconds + 1e-9*timeNanoSecs", nBins: 100}]
+            cuts: ["fiducial", "towardsReadout"]
+          - name: "Towards the cathode"
+            variables: [{name: "timeSeconds + 1e-9*timeNanoSecs", nBins: 100}]
+            cuts: ["fiducial", "towardsCathode"]
+            lineColor: "red"
