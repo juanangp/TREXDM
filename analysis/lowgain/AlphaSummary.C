@@ -14,11 +14,14 @@
 //      first to the third quartile: the gain and the reconstruction of each run);
 //   2. the energy spectra of each direction (rate per bin, a colour per run);
 //   3. the rate against time of each direction (a colour per run);
-//   4. a page per run: the origins of the alphas of each direction (with the fiducial square), their
+//   4. the median energy of the alphas against time (bars from the first to the third quartile; bins of
+//      page 3 with at least kMinBinAlphas alphas): the gain along each run;
+//   5. a page per run: the origins of the alphas of each direction (with the fiducial square), their
 //      energy, length and angle, and the length against the energy.
-// The legends of the runs (pages 2 and 3) only up to kMaxLegend runs (the table and the pages of the runs
-// name them). Launched in the folder of the datasets (<output dir>/datasets of LowGainChain.sh), all the
-// runs of the folder:
+// The runs shorter than kMinHours or without alphas are only in the table (a run of minutes with a few
+// alphas would set the scale of the rates). The legends of the runs (pages 2 to 4) only up to kMaxLegend
+// runs (the table and the pages of the runs name them). Launched in the folder of the datasets
+// (<output dir>/datasets of LowGainChain.sh), all the runs of the folder:
 //   restRoot -l -b -q -e '.x <TREXDM>/analysis/lowgain/AlphaSummary.C'
 // or the folder of the datasets and the samples (Alphas<run>_Plane<plane>, separated by spaces) as arguments:
 //   restRoot -l -b -q -e '.x <TREXDM>/analysis/lowgain/AlphaSummary.C(".", "Alphas1004_Plane0")'
@@ -78,6 +81,9 @@ constexpr double kHalfSize = 129.6;  // mm, the readout (a square of 245.8 mm) a
 constexpr int kHitmapBins = 108;     // 2.4 mm
 // The rate against time: about kTimeBins bins per run, at least an hour each
 constexpr int kTimeBins = 20;
+constexpr int kMinBinAlphas = 10;  // alphas in a bin in time for its median energy (page 4)
+// The runs in the plots: at least kMinHours long, with alphas
+constexpr double kMinHours = 1;
 // Legends of the runs only up to this number of runs, and the labels of the runs vertical above it
 constexpr size_t kMaxLegend = 20;
 const std::vector<int> kColors = {kRed + 1, kBlue + 1, kGreen + 2, kMagenta + 1, kOrange + 7, kCyan + 2,
@@ -150,6 +156,9 @@ struct Sample {
     long long events = 0, alphas = 0;
     bool balance = true;  // the X/Y energy balance cut (the column in the dataset)
     std::array<double, 3> energy{}, length{};  // quartiles of all the alphas
+    // The quartiles of the energy in the bins in time with at least kMinBinAlphas alphas: the centre of the
+    // bin, q1, q2, q3
+    std::vector<std::array<double, 4>> energyTime;
     std::array<Direction, 2> directions;
     std::unique_ptr<TH2D> lengthEnergy;  // all the alphas
 };
@@ -211,6 +220,7 @@ Sample ReadSample(const std::string& directory, int number, int plane) {
     auto nAlphas = alphas.Count();
     auto energies = alphas.Take<double>("energy");
     auto lengths = alphas.Take<double>("length");
+    auto times = alphas.Take<double>("time");
     auto lengthEnergy = alphas.Histo2D({"lengthEnergy", "", kLengthBins, 0, kLengthMax, kEnergyBins, 0,
                                         kEnergyMax},
                                        "length", "energy");
@@ -232,6 +242,18 @@ Sample ReadSample(const std::string& directory, int number, int plane) {
     sample.alphas = static_cast<long long>(*nAlphas);
     sample.energy = Quartiles(*energies);
     sample.length = Quartiles(*lengths);
+    // The quartiles of the energy in each bin in time with at least kMinBinAlphas alphas
+    std::vector<std::vector<double>> binEnergies(timeBins);
+    for (size_t j = 0; j < times->size(); j++) {
+        const int b = static_cast<int>(((*times)[j] - sample.start) / binSeconds);
+        if (b >= 0 && b < timeBins) binEnergies[b].push_back((*energies)[j]);
+    }
+    for (int b = 0; b < timeBins; b++) {
+        if (static_cast<int>(binEnergies[b].size()) < kMinBinAlphas) continue;
+        const auto q = Quartiles(binEnergies[b]);
+        const double centre = std::min(sample.start + (b + 0.5) * binSeconds, sample.end);
+        sample.energyTime.push_back({centre, q[0], q[1], q[2]});
+    }
     sample.lengthEnergy = Detach(*lengthEnergy, sample.name + "_lengthEnergy");
     for (size_t d = 0; d < kDirections.size(); d++) {
         auto& direction = sample.directions[d];
@@ -367,15 +389,28 @@ void AlphaSummary(const std::string& directory = ".", const std::string& sampleL
                 "the cathode the opposite. Rates per hour with their statistical error; median energy (ADC)\n"
                 "and length (mm) of the alphas with their width (q3 - q1) / q2.\n\n",
                 kFiducialHalfSide, kMinEnergy, kMinAmplitude, kMaxEnergyBalance, kMaxSignals);
-    std::printf("%5s %5s  %-20s %-12s %5s  %-16s %7s %9s %7s  %-24s %-24s %-16s %-12s %s\n", "Run", "Plane",
-                "Tag", "Type", "Files", "Start (UTC)", "Hours", "Events", "Alphas", "Readout (N, rate/h)",
-                "Cathode (N, rate/h)", "Energy", "Length", "Notes");
+    int tagWidth = 3;
+    for (const auto& s : samples) tagWidth = std::max(tagWidth, static_cast<int>(s.tag.size()));
+    const auto plotted = [](const Sample& s) { return s.seconds >= kMinHours * 3600 && s.alphas > 0; };
+    std::printf("%5s %5s  %-*s %-6s %5s  %-16s %7s %9s %7s  %-24s %-24s %-16s %-12s %s\n", "Run", "Plane",
+                tagWidth, "Tag", "Type", "Files", "Start (UTC)", "Hours", "Events", "Alphas",
+                "Readout (N, rate/h)", "Cathode (N, rate/h)", "Energy", "Length", "Notes");
     for (const auto& s : samples) {
-        std::printf("%5d %5d  %-20s %-12s %5zu  %-16s %7.2f %9lld %7lld  %-24s %-24s %-16s %-12s %s\n", s.run,
-                    s.plane, s.tag.c_str(), s.type.c_str(), s.files, Date(s.start).c_str(), s.seconds / 3600,
-                    s.events, s.alphas, Cell(s.directions[0]).c_str(), Cell(s.directions[1]).c_str(),
-                    MedianCell(s.energy, "%.4g").c_str(), MedianCell(s.length, "%.1f").c_str(),
-                    s.balance ? "" : "without the balance cut (no column)");
+        std::string notes = s.balance ? "" : "without the balance cut (no column); ";
+        if (!plotted(s)) notes += Form("not in the plots (< %g h or no alphas)", kMinHours);
+        std::printf("%5d %5d  %-*s %-6s %5zu  %-16s %7.2f %9lld %7lld  %-24s %-24s %-16s %-12s %s\n", s.run,
+                    s.plane, tagWidth, s.tag.c_str(), s.type.c_str(), s.files, Date(s.start).c_str(),
+                    s.seconds / 3600, s.events, s.alphas, Cell(s.directions[0]).c_str(),
+                    Cell(s.directions[1]).c_str(), MedianCell(s.energy, "%.4g").c_str(),
+                    MedianCell(s.length, "%.1f").c_str(), notes.c_str());
+    }
+    // The plots: only the runs long enough, with alphas
+    samples.erase(std::remove_if(samples.begin(), samples.end(),
+                                 [&plotted](const Sample& s) { return !plotted(s); }),
+                  samples.end());
+    if (samples.empty()) {
+        std::printf("\nNo run of at least %g h with alphas: no plots\n", kMinHours);
+        return;
     }
 
     TCanvas canvas("canvas", "", 1600, 1000);
@@ -526,7 +561,57 @@ void AlphaSummary(const std::string& directory = ".", const std::string& sampleL
         canvas.Print(pdf.c_str());
     }
 
-    // 4. A page per run
+    // 4. The median energy of the alphas against time
+    {
+        canvas.Clear();
+        canvas.SetGrid();
+        canvas.SetRightMargin(0.1);  // the legend of the runs
+        double first = samples[0].start, last = samples[0].end, maximum = 0;
+        std::vector<std::unique_ptr<TGraphAsymmErrors>> graphs;
+        for (size_t i = 0; i < samples.size(); i++) {
+            const auto& s = samples[i];
+            first = std::min(first, s.start);
+            last = std::max(last, s.end);
+            auto graph = std::make_unique<TGraphAsymmErrors>();
+            for (const auto& point : s.energyTime) {
+                const int n = graph->GetN();
+                graph->SetPoint(n, point[0], point[2]);
+                graph->SetPointError(n, 0, 0, point[2] - point[1], point[3] - point[2]);
+                maximum = std::max(maximum, point[3]);
+            }
+            graph->SetMarkerStyle(20);
+            graph->SetMarkerSize(0.6);
+            graph->SetMarkerColor(Color(i));
+            graph->SetLineColor(Color(i));
+            graphs.push_back(std::move(graph));
+        }
+        const double margin = 0.02 * (last - first);
+        auto frame = std::make_unique<TH1D>("energyTimeFrame", ";Date (UTC);Energy (ADC)", 100,
+                                            first - margin, last + margin);
+        frame->SetDirectory(nullptr);
+        frame->GetXaxis()->SetTimeDisplay(1);
+        frame->GetXaxis()->SetTimeFormat("%d/%m %H:%M%F1970-01-01 00:00:00");
+        frame->GetXaxis()->SetTimeOffset(0, "gmt");
+        frame->SetMinimum(0);
+        frame->SetMaximum(maximum > 0 ? 1.2 * maximum : 1);
+        frame->Draw("axis");
+        PadTitle(Form("Median energy of the alphas (first to third quartile, bins with >= %d alphas)",
+                      kMinBinAlphas),
+                 keep);
+        auto legend = std::make_unique<TLegend>(0.91, 0.1, 0.99, 0.9);
+        for (size_t i = 0; i < graphs.size(); i++) {
+            if (graphs[i]->GetN() > 0) graphs[i]->Draw("P");
+            legend->AddEntry(graphs[i].get(), Form("Run %s", samples[i].label.c_str()), "lp");
+        }
+        if (samples.size() <= kMaxLegend) legend->Draw();
+        canvas.Print(pdf.c_str());
+        keep.push_back(std::move(legend));
+        keep.push_back(std::move(frame));
+        for (auto& g : graphs) keep.push_back(std::move(g));
+        canvas.SetGrid(0, 0);
+    }
+
+    // 5. A page per run
     for (size_t i = 0; i < samples.size(); i++) {
         auto& s = samples[i];
         canvas.Clear();
