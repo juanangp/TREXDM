@@ -10,7 +10,9 @@
 #   2. for each run and plane, in <output dir>/datasets: its dataset (DataSet.yaml,
 #      Dataset_Alphas<run>_Plane<plane>.root) and its plots (AlphaPlots.yaml,
 #      AlphaPlots_Alphas<run>_Plane<plane>.pdf: origins, spectra, lengths, angles and rates of the alphas of
-#      each direction along the drift).
+#      each direction along the drift); then the summary of the runs and planes of the launch (AlphaSummary.C:
+#      table of the alphas of each direction, their rates and median energy and length, in logs/summary.log,
+#      and AlphaSummary.pdf).
 # The runs of alphas: those with AlphasRight or AlphasLeft in their tag (e.g. BkgAlphasRight,
 # BkgLeftAlphasRight, BkgAlphasRightAllCh), the plane of the alphas from it: Right, plane 0 (without GEM),
 # Left, plane 1 (behind the GEM).
@@ -138,6 +140,7 @@ fi
 if [ "$step" = "all" ] || [ "$step" = "datasets" ]; then
     changeTo "$outputDir/datasets" || exit 1
     failed=0
+    samples=""
     for run in $runs; do
         printf -v run5 "%05d" "$run"
         for plane in ${planesOf[$run]}; do
@@ -145,10 +148,17 @@ if [ "$step" = "all" ] || [ "$step" = "datasets" ]; then
             execute "$logs/dataset_$sample.log" 0 restManager --c "$config/DataSet.yaml" \
                 --i "$outputDir/$run/R${run5}_*_ALPHA_Plane$plane.root" --o "Dataset_$sample.root" ||
                 { failed=1; continue; }
+            samples+="$sample "
             execute "$logs/plots_$sample.log" 0 restManager --c "$config/AlphaPlots.yaml" \
                 --set sample="$sample" --set plane="$plane" $PLOT_OPTIONS || failed=1
         done
     done
-    [ "$failed" = "0" ] || echo "FAILED datasets or plots of some runs (logs in $logs)"
-    [ "$dryRun" = "1" ] || echo "Datasets and AlphaPlots_Alphas<run>_Plane<plane>.pdf in $outputDir/datasets"
+    # Summary of the runs with a dataset: table and AlphaSummary.pdf (AlphaSummary.C, interpreted)
+    if [ -n "$samples" ]; then
+        execute "$logs/summary.log" 0 restRoot -l -b -q -e \
+            ".x $config/AlphaSummary.C(\".\", \"${samples% }\")" || failed=1
+    fi
+    [ "$failed" = "0" ] || echo "FAILED datasets, plots or summary of some runs (logs in $logs)"
+    [ "$dryRun" = "1" ] ||
+        echo "Datasets, AlphaPlots_Alphas<run>_Plane<plane>.pdf and AlphaSummary.pdf in $outputDir/datasets"
 fi

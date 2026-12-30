@@ -20,7 +20,7 @@ and `analysis/`.
 | `analysis/datasets/Calibration.yaml` | Energy calibration of a dataset of a plane with the 109Cd peaks of its calibration, on the energy corrected by the gain map. |
 | `analysis/Common.sh` | Shell functions shared by `analysis/DataChain.sh` and `analysis/lowgain/LowGainChain.sh` (names of the DAQ files, runs of a data folder, options per run). |
 | `analysis/lowgain/RawToAlphas.yaml` | Runs of alphas (the mesh of a plane at a low gain), as AlphaCAMM: the raw signals of a plane as RawToTracks, hits along the whole pulses, tracks and the line analysis of the main track (origin, end, length, angle, direction along the drift). |
-| `analysis/lowgain/LowGainChain.sh` | The runs of alphas (tag with `AlphasRight` or `AlphasLeft`, the plane from it): RawToAlphas for each file, then per run the dataset (`analysis/lowgain/DataSet.yaml`) and the plots of its alphas (`analysis/lowgain/AlphaPlots.yaml`). |
+| `analysis/lowgain/LowGainChain.sh` | The runs of alphas (tag with `AlphasRight` or `AlphasLeft`, the plane from it): RawToAlphas for each file, then per run the dataset (`analysis/lowgain/DataSet.yaml`) and the plots of its alphas (`analysis/lowgain/AlphaPlots.yaml`), then the summary of the runs (`analysis/lowgain/AlphaSummary.C`: table and plots of the rates, median energy and length, spectra and origins of the alphas of each run). |
 
 ## Geometry
 
